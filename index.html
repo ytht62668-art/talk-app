@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>読み上げツール</title>
+  <style>
+    body { font-family: sans-serif; margin: 14px; background: #fff; color: #111; }
+    .row { display: flex; gap: 10px; margin-bottom: 12px; }
+    select { flex: 1; padding: 10px; font-size: 16px; background: #efefef; border: none; border-radius: 6px; }
+    .top-btn { position: relative; display: flex; justify-content: center; align-items: center; margin-bottom: 12px; min-height: 58px; }
+    .circle { width: 58px; height: 58px; border-radius: 50%; background: #5b63b7; color: #fff; border: none; font-size: 13px; display: flex; justify-content: center; align-items: center; cursor: pointer; }
+    .circle img { width: 32px; height: 32px; object-fit: contain; }
+    .more { position: absolute; right: 0; width: 46px; height: 46px; border-radius: 50%; background: #5b63b7; color: #fff; border: none; font-size: 16px; cursor: pointer; }
+    #voicePanel { display: none; background: #f5f6fc; border: 1px solid #d7daf2; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; font-size: 13px; }
+    .p-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .p-row:last-child { margin-bottom: 0; }
+    .p-row label { width: 42px; font-weight: bold; }
+    .p-row select, .p-row input { flex: 1; }
+    .p-val { width: 36px; text-align: right; }
+    textarea { width: 100%; height: 160px; font-size: 20px; text-align: center; border: none; outline: none; resize: none; }
+    .bar { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+    .tabs { display: flex; border-top: 1px solid #bbb; padding-top: 8px; margin-top: 12px; }
+    .tab { flex: 1; background: none; border: none; color: #999; font-size: 12px; cursor: pointer; }
+    .tab.active { color: #5b63b7; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <select id="lang1">
+      <option value="ja-JP">日本語</option>
+      <option value="en-US">英語</option>
+      <option value="ko-KR">韓国語</option>
+      <option value="zh-CN">中国語</option>
+    </select>
+    <select id="lang2">
+      <option value="ja-JP">日本語</option>
+      <option value="en-US">英語</option>
+      <option value="ko-KR">韓国語</option>
+      <option value="zh-CN">中国語</option>
+    </select>
+  </div>
+  <div class="top-btn">
+    <button class="circle" type="button" onclick="toggleVol()">
+      <img id="soundIcon" src="icon/sound_1.png" alt="音量">
+    </button>
+    <button class="more" type="button" onclick="togglePanel()">･･･</button>
+  </div>
+  <div id="voicePanel">
+    <div class="p-row">
+      <label for="voiceSelect">声質</label>
+      <select id="voiceSelect" style="padding:6px; font-size:13px;">
+        <option value="">自動</option>
+      </select>
+    </div>
+    <div class="p-row">
+      <label for="pitchRange">高さ</label>
+      <input type="range" id="pitchRange" min="0.5" max="2.0" step="0.1" value="1.0" oninput="updateLabels()">
+      <span class="p-val" id="pitchVal">1.0</span>
+    </div>
+    <div class="p-row">
+      <label for="rateRange">速さ</label>
+      <input type="range" id="rateRange" min="0.5" max="2.0" step="0.1" value="1.0" oninput="updateLabels()">
+      <span class="p-val" id="rateVal">1.0</span>
+    </div>
+  </div>
+  <textarea id="inputText"></textarea>
+  <div class="bar">
+    <div>
+      <button type="button" id="favBtn" onclick="toggleFav()" style="font-size:24px; background:none; border:none; color:#5b63b7;">☆</button>
+      <button type="button" onclick="toggleSize()" style="font-size:18px; background:none; border:none; color:#5b63b7; margin-left:10px;">拡大</button>
+    </div>
+    <button class="circle" type="button" onclick="speakText()">▶</button>
+  </div>
+  <div class="tabs">
+    <button class="tab active" id="t-translate" type="button" onclick="setGenre('translate')">翻訳</button>
+    <button class="tab" id="t-chat" type="button" onclick="setGenre('chat')">会話</button>
+    <button class="tab" id="t-fav" type="button" onclick="setGenre('fav')">お気に入り</button>
+  </div>
+  <script>
+    var icons = ['icon/sound_1.png', 'icon/sound_2.png', 'icon/sound_3.png', 'icon/sound_4.png'];
+    var levels = [0, 0.35, 0.7, 1.0];
+    var idx = 0;
+    var big = false;
+    var voices = [];
+
+    function loadVoices() {
+      try {
+        if (!window.speechSynthesis || typeof speechSynthesis.getVoices !== 'function') return;
+        var list = speechSynthesis.getVoices();
+        if (!list || list.length === 0) return;
+        voices = list;
+
+        var sel = document.getElementById('voiceSelect');
+        var prev = sel.value;
+        sel.innerHTML = '<option value="">自動</option>';
+
+        for (var i = 0; i < voices.length; i++) {
+          var opt = document.createElement('option');
+          opt.value = String(i);
+          opt.textContent = voices[i].name + ' (' + voices[i].lang + ')';
+          sel.appendChild(opt);
+        }
+        if (prev) sel.value = prev;
+      } catch (e) {}
+    }
+
+    loadVoices();
+    try {
+      if (window.speechSynthesis) {
+        speechSynthesis.onvoiceschanged = loadVoices;
+      }
+    } catch (e) {}
+
+    function toggleVol() {
+      idx = (idx + 1) % icons.length;
+      document.getElementById('soundIcon').src = icons[idx];
+    }
+    function togglePanel() {
+      var p = document.getElementById('voicePanel');
+      p.style.display = (p.style.display === 'block') ? 'none' : 'block';
+      loadVoices();
+    }
+    function updateLabels() {
+      document.getElementById('pitchVal').textContent = parseFloat(document.getElementById('pitchRange').value).toFixed(1);
+      document.getElementById('rateVal').textContent = parseFloat(document.getElementById('rateRange').value).toFixed(1);
+    }
+    function toggleFav() {
+      var b = document.getElementById('favBtn');
+      b.textContent = (b.textContent === '☆') ? '★' : '☆';
+    }
+    function toggleSize() {
+      big = !big;
+      document.getElementById('inputText').style.fontSize = big ? '28px' : '20px';
+    }
+    function setGenre(g) {
+      document.querySelectorAll('.tab').forEach(function(b) { b.classList.remove('active'); });
+      document.getElementById('t-' + g).classList.add('active');
+    }
+    function speakText() {
+      try {
+        var t = document.getElementById('inputText').value;
+        var v = levels[idx];
+        if (!t || v <= 0 || !window.speechSynthesis) return;
+        speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(t);
+        var vIdx = document.getElementById('voiceSelect').value;
+        if (vIdx !== '' && voices[Number(vIdx)]) {
+          u.voice = voices[Number(vIdx)];
+          u.lang = voices[Number(vIdx)].lang;
+        } else {
+          u.lang = document.getElementById('lang2').value;
+        }
+        u.volume = v;
+        u.pitch = parseFloat(document.getElementById('pitchRange').value);
+        u.rate = parseFloat(document.getElementById('rateRange').value);
+        speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+  </script>
+</body>
+</html>
